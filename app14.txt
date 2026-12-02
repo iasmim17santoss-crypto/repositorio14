@@ -1,0 +1,470 @@
+1.
+import { useCameraPermissions } from 'expo-camera';
+import { Button, Linking, Text, View } from 'react-native';
+
+export default function ControlePermissao({ children }) {
+  const [acesso, solicitarAcesso] = useCameraPermissions();
+
+  if (!acesso) {
+    return <Text>Carregando permissão...</Text>;
+  }
+
+  if (acesso.granted) {
+    return children;
+  }
+
+  return (
+    <View style={{ padding: 20, alignItems: 'center' }}>
+      <Text>O acesso à câmera é necessário para continuar.</Text>
+
+      {acesso.canAskAgain ? (
+        <Button
+          title="Conceder acesso"
+          onPress={solicitarAcesso}
+        />
+      ) : (
+        <Button
+          title="Ir para configurações"
+          onPress={() => Linking.openSettings()}
+        />
+      )}
+    </View>
+  );
+}
+
+2.
+import React, { useEffect, useState } from 'react';
+import { Alert, Button, StyleSheet, Text, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
+
+export default function AvisosLocais() {
+  const [retorno, setRetorno] = useState('Nenhum aviso enviado.');
+
+  useEffect(() => {
+    const inscricaoRecebida =
+      Notifications.addNotificationReceivedListener((aviso) => {
+        setRetorno(`Aviso recebido: ${aviso.request.content.title}`);
+      });
+
+    const inscricaoResposta =
+      Notifications.addNotificationResponseReceivedListener((resposta) => {
+        const informacoes =
+          resposta.notification.request.content.data;
+
+        setRetorno(
+          `Aviso aberto: ${informacoes.url ?? 'Sem endereço associado'}`
+        );
+      });
+
+    return () => {
+      inscricaoRecebida.remove();
+      inscricaoResposta.remove();
+    };
+  }, []);
+
+  async function dispararAviso() {
+    try {
+      const resultadoPermissao =
+        await Notifications.requestPermissionsAsync();
+
+      if (resultadoPermissao.status !== 'granted') {
+        Alert.alert('Acesso necessário', 'Autorize as notificações para continuar.');
+        return;
+      }
+
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'Lembrete de atividade',
+          body: 'Está na hora de revisar o conteúdo.',
+          data: { url: '/atividade/1' },
+        },
+        trigger: null,
+      });
+
+      setRetorno('Aviso enviado!');
+    } catch (erro) {
+      Alert.alert('Não foi possível enviar', erro.message);
+    }
+  }
+
+  return (
+    <View style={styles.area}>
+      <Text style={styles.titulo}>Avisos locais</Text>
+      <Text style={styles.texto}>Demonstração de notificações pelo Expo.</Text>
+      <Button title="Enviar aviso" onPress={dispararAviso} />
+      <Text style={styles.retorno}>{retorno}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  area: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    backgroundColor: '#eef4f8',
+  },
+  titulo: {
+    fontSize: 25,
+    fontWeight: '700',
+    marginBottom: 14,
+    color: '#176b78',
+  },
+  texto: {
+    fontSize: 16,
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  retorno: {
+    fontSize: 16,
+    textAlign: 'center',
+    marginTop: 22,
+  },
+});
+
+3.
+import React, { useState } from 'react';
+import { Alert, Button, StyleSheet, Text, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import * as Device from 'expo-device';
+import Constants from 'expo-constants';
+
+export default function RegistroPush() {
+  const [chavePush, setChavePush] = useState('');
+  const [situacao, setSituacao] = useState('Aguardando solicitação.');
+
+  async function registrarDispositivo() {
+    try {
+      if (!Device.isDevice) {
+        Alert.alert('Aparelho físico necessário', 'Use um celular para registrar o token.');
+        return;
+      }
+
+      const permissao =
+        await Notifications.requestPermissionsAsync();
+
+      if (permissao.status !== 'granted') {
+        setSituacao('Permissão não autorizada.');
+        return;
+      }
+
+      const idProjeto =
+        Constants.expoConfig?.extra?.eas?.projectId ??
+        Constants.easConfig?.projectId;
+
+      if (!idProjeto) {
+        setSituacao('Configure o projectId do EAS antes de continuar.');
+        return;
+      }
+
+      const resposta =
+        await Notifications.getExpoPushTokenAsync({
+          projectId: idProjeto,
+        });
+
+      setChavePush(resposta.data);
+      setSituacao('Token obtido.');
+    } catch (erro) {
+      setSituacao(`Falha: ${erro.message}`);
+    }
+  }
+
+  return (
+    <View style={styles.pagina}>
+      <Text style={styles.cabecalho}>Registro de Push</Text>
+      <Button title="Registrar dispositivo" onPress={registrarDispositivo} />
+      <Text style={styles.estado}>{situacao}</Text>
+      {chavePush !== '' && (
+        <Text selectable style={styles.token}>{chavePush}</Text>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  pagina: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 22,
+    backgroundColor: '#eef4f8',
+  },
+  cabecalho: {
+    fontSize: 25,
+    fontWeight: 'bold',
+    marginBottom: 20,
+    color: '#176b78',
+  },
+  estado: {
+    marginTop: 20,
+    textAlign: 'center',
+  },
+  token: {
+    marginTop: 14,
+    fontSize: 11,
+    textAlign: 'center',
+  },
+});
+
+4.
+import { useEffect } from 'react';
+import * as Notifications from 'expo-notifications';
+
+export default function acompanharAvisos() {
+  useEffect(() => {
+    const eventoRecebido =
+      Notifications.addNotificationReceivedListener((item) => {
+        console.log('Notificação recebida:', item.request.content.title);
+      });
+
+    const eventoSelecionado =
+      Notifications.addNotificationResponseReceivedListener((item) => {
+        const conteudo = item.notification.request.content;
+        console.log('Notificação aberta:', conteudo.data);
+      });
+
+    return () => {
+      eventoRecebido.remove();
+      eventoSelecionado.remove();
+    };
+  }, []);
+}
+
+5.
+import React, { useRef, useState } from 'react';
+import { Button, Image, StyleSheet, View } from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+
+export default function CapturaCamera() {
+  const [acessoCamera, pedirAcesso] = useCameraPermissions();
+  const [imagemCapturada, definirImagem] = useState(null);
+  const referenciaCamera = useRef(null);
+
+  if (!acessoCamera) {
+    return null;
+  }
+
+  if (!acessoCamera.granted) {
+    return (
+      <View style={styles.centralizar}>
+        <Button title="Autorizar câmera" onPress={pedirAcesso} />
+      </View>
+    );
+  }
+
+  async function registrarImagem() {
+    const captura = await referenciaCamera.current.takePictureAsync({
+      quality: 0.7,
+    });
+
+    definirImagem(captura.uri);
+  }
+
+  return (
+    <View style={styles.tela}>
+      <CameraView
+        ref={referenciaCamera}
+        style={styles.visualizacao}
+        facing="back"
+      />
+      <Button title="Registrar foto" onPress={registrarImagem} />
+      {imagemCapturada && (
+        <Image
+          source={{ uri: imagemCapturada }}
+          style={styles.miniatura}
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  tela: {
+    flex: 1,
+  },
+  centralizar: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  visualizacao: {
+    flex: 1,
+  },
+  miniatura: {
+    height: 150,
+    resizeMode: 'contain',
+  },
+});
+
+6.
+import React, { useState } from 'react';
+import { Button, StyleSheet, Text, View } from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+
+export default function ScannerCodigo() {
+  const [acesso, solicitar] = useCameraPermissions();
+  const [resultadoQR, setResultadoQR] = useState('');
+
+  if (!acesso) {
+    return null;
+  }
+
+  if (!acesso.granted) {
+    return (
+      <View style={styles.aviso}>
+        <Text>Autorize a câmera para fazer a leitura.</Text>
+        <Button title="Autorizar" onPress={solicitar} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.pagina}>
+      <CameraView
+        style={styles.camera}
+        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+        onBarcodeScanned={
+          resultadoQR ? undefined : ({ data }) => setResultadoQR(data)
+        }
+      />
+
+      {resultadoQR !== '' && (
+        <View style={styles.informacao}>
+          <Text>Resultado: {resultadoQR}</Text>
+          <Button
+            title="Nova leitura"
+            onPress={() => setResultadoQR('')}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  pagina: {
+    flex: 1,
+  },
+  camera: {
+    flex: 1,
+  },
+  aviso: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  informacao: {
+    padding: 16,
+    backgroundColor: '#eef4f8',
+  },
+});
+
+7.
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import MapView, { Marker } from 'react-native-maps';
+import * as Location from 'expo-location';
+
+export default function LocalizacaoMapa() {
+  const [coordenadas, setCoordenadas] = useState(null);
+  const [mensagemErro, setMensagemErro] = useState('');
+
+  useEffect(() => {
+    async function carregarCoordenadas() {
+      try {
+        const permissao =
+          await Location.requestForegroundPermissionsAsync();
+
+        if (permissao.status !== 'granted') {
+          setMensagemErro('Acesso à localização não autorizado.');
+          return;
+        }
+
+        const localAtual = await Location.getCurrentPositionAsync({});
+
+        setCoordenadas({
+          latitude: localAtual.coords.latitude,
+          longitude: localAtual.coords.longitude,
+        });
+      } catch (erro) {
+        setMensagemErro('Não foi possível carregar a localização.');
+      }
+    }
+
+    carregarCoordenadas();
+  }, []);
+
+  if (mensagemErro) {
+    return (
+      <View style={styles.central}>
+        <Text>{mensagemErro}</Text>
+      </View>
+    );
+  }
+
+  if (!coordenadas) {
+    return (
+      <View style={styles.central}>
+        <ActivityIndicator size="large" />
+        <Text>Carregando posição...</Text>
+      </View>
+    );
+  }
+
+  return (
+    <MapView
+      style={styles.mapa}
+      showsUserLocation
+      initialRegion={{
+        ...coordenadas,
+        latitudeDelta: 0.012,
+        longitudeDelta: 0.012,
+      }}
+    >
+      <Marker coordinate={coordenadas} title="Minha posição" />
+    </MapView>
+  );
+}
+
+const styles = StyleSheet.create({
+  mapa: {
+    flex: 1,
+  },
+  central: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+});
+
+8.
+export async function transmitirNotificacao(tokenExpo) {
+  const resposta = await fetch('https://exp.host/--/api/v2/push/send', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      to: tokenExpo,
+      title: 'Atualização recebida',
+      body: 'Existe uma nova informação para consultar.',
+      data: {
+        url: '/avisos/novo',
+      },
+    }),
+  });
+
+  return await resposta.json();
+}
